@@ -1,0 +1,53 @@
+name: Private keys
+
+# The check in .githooks/, for commits made without it. A key found here is
+# already public: treat it as exposed.
+on:
+  push:
+    branches:
+      - 'main'
+      - 'cycle-8'
+  pull_request:
+
+permissions: {}
+
+jobs:
+  keys:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows too, because the hooks run in the shell and awk that come
+        # with Git for Windows.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Every commit, to read the ones between the base and this one.
+          fetch-depth: 0
+
+      - name: Look for private keys
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: sh .githooks/check-keys.sh range HEAD --not "$BASE"
+
+      - name: Check that the commit hook stops a made-up key
+        run: |
+          git config core.hooksPath .githooks
+          git config user.name ci
+          git config user.email ci@example.invalid
+          printf 'suiprivkey1%059d\n' 0 > made-up-key.txt
+          git add made-up-key.txt
+          if git commit -m 'This must be stopped' 2> output.txt; then
+            echo 'The hook let a key through'
+            exit 1
+          fi
+          cat output.txt
+          grep 'made-up-key.txt:1  a Sui private key' output.txt

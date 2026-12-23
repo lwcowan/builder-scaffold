@@ -48,6 +48,7 @@ To check a change, run `pnpm typecheck`, `pnpm lint`, `pnpm move:test` and `pnpm
 
 - **Localnet first.** Build and test on the local network. Its test accounts' private keys are public: never use them on any other network.
 - **Never put a private key or seed phrase in chat,** in a file you commit, or in a command line. If the user pastes one, tell them to treat it as exposed.
+- **Turn on the key check in each clone:** `git config core.hooksPath .githooks`. It stops commits and pushes that contain a private key: see [`.githooks/README.md`](.githooks/README.md). Don't skip it with `--no-verify`.
 - **Check what you sign.** Before publishing a package or sending a transaction on a public network, say which network, which address signs, and what the transaction does, and wait for the user to confirm. `publish:trade` prints the network first; on testnet it stops unless the Sui CLI's active environment is `testnet`.
 - Cycle 8 is live on Stillness, but the examples are tested on localnet only. The trading post's testnet path is not yet verified.
 
