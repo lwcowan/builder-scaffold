@@ -56,7 +56,7 @@ pnpm('game:activity')
 // chain, so wait for the new ones.
 const expected = ['ItemMinted', 'ItemBurned', 'FuelAdded']
 const hasEvents = (d: Depot) =>
-  expected.every((n) => d.events.some((e) => e.name === n))
+  expected.every((n) => d.events?.some((e) => e.name === n))
 depot = await readDepot(ctx.source)
 for (let tries = 0; !hasEvents(depot) && tries < 15; tries++) {
   await new Promise((resolve) => setTimeout(resolve, 1_000))
