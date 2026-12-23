@@ -3,7 +3,8 @@
  * Reads only; nothing is sent.
  */
 import { readDepot } from '../shared/read.js'
-import { loadContext } from './context.js'
 import { printDepot } from './print.js'
+import { loadSettings } from './source.js'
 
-printDepot(await readDepot(loadContext().source))
+const { source, fuelWarningHours } = loadSettings()
+printDepot(await readDepot(source), fuelWarningHours)

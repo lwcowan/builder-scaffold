@@ -1,7 +1,7 @@
 /**
  * Everything the scripts need on localnet: the world config, a client, the
- * test accounts' keys, the depot's IDs, and where to read events. This
- * example currently runs on localnet only.
+ * test accounts' keys, the depot's IDs, and where to read events. Localnet
+ * only: source.ts also reads Stillness, which needs no keys.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,7 +18,7 @@ import type { Signer } from '@mysten/sui/cryptography'
 import { SuiGrpcClient } from '@mysten/sui/grpc'
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519'
 import type { Transaction, TransactionArgument } from '@mysten/sui/transactions'
-import { IN_GAME_IDS, TENANT } from '../shared/depot.js'
+import { IN_GAME_IDS, ITEMS, TENANT } from '../shared/depot.js'
 import type { DepotSource } from '../shared/read.js'
 
 /** The examples folder, which holds the shared local network and vendor/. */
@@ -63,9 +63,6 @@ export function loadContext(): Context {
     )
   }
   const world = loadWorldConfig(manifest)
-  const { packages } = JSON.parse(readFileSync(manifest, 'utf8')) as {
-    packages: Record<string, { originalId: string }>
-  }
   // Resolve the @evefrontier MVR names to the localnet package IDs.
   const mvr: Record<string, string> = {}
   for (const [pkg, id] of Object.entries(world.packageOverrides ?? {}))
@@ -86,15 +83,13 @@ export function loadContext(): Context {
     depot,
     character: id(IN_GAME_IDS.ownerCharacter),
     source: {
+      network: 'localnet',
       client,
       world,
       depot,
       reader: owner.toSuiAddress(),
       graphqlUrl: GRAPHQL_URL,
-      eventPackages: {
-        inventory: packages.inventory.originalId,
-        power: packages.power.originalId,
-      },
+      tracked: ITEMS,
     },
   }
 }

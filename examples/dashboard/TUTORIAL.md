@@ -3,7 +3,7 @@
 > [!WARNING]
 > This tutorial uses Cycle 8's world contracts, which are still in development, so details may still change. The example code is pinned to the world-contracts snapshot set in [`examples/world.env`](../world.env), and tested against it; where this tutorial and the code disagree, the code is correct.
 >
-> It runs on a **local Sui network** only.
+> It runs on a **local Sui network**. The dashboard can also read a ship or structure on Stillness: see [Taking it further](#taking-it-further).
 
 In this tutorial you build a dashboard for a storage structure, a depot: what it holds, how long its fuel lasts, and what has happened to it lately. It raises alerts when the fuel is about to run out or stock drops below a minimum, on a web page and from a script a scheduled job or a bot can run.
 
@@ -55,16 +55,21 @@ const depot = tx.object(source.depot)
 projectedSnapshot(tx, source.world, depot)
 // balanceOf adds a command that builds the variant key before the read, so
 // note which command each read is.
-const balanceCommands = ITEMS.map(
+const balanceCommands = source.tracked.map(
   (item) =>
     balanceOf(tx, source.world, depot, {
       componentId: INVENTORY,
       key: item.key,
     }).Result,
 )
+const clockCommand = tx.moveCall({
+  target: '0x2::clock::timestamp_ms',
+  arguments: [tx.object.clock()],
+}).Result
 const res = await source.client.simulateTransaction({
   transaction: tx,
   include: { commandResults: true },
+  signal: AbortSignal.timeout(TIMEOUT_MS),
 })
 ```
 
@@ -80,36 +85,22 @@ The stock levels come back as base units. Ore is counted by units, so its base u
 
 Every change to the depot emits events: items bridged in (`ItemMinted`) or out (`ItemBurned`), fuel added (`FuelAdded`), the grid switched on (`PowerToggled`), and more. [Events](../../docs/events.md) lists them all.
 
-GraphQL can filter events by module, so one query per module covers all its events. It can't filter by structure, and every example on the local network emits the same events, so the reader pages back through each module's events and keeps the depot's by `entity_id` until it has enough:
+GraphQL can't filter events by structure, and every structure in the world emits the same ones. But it can filter **transactions** by an object they used, and every change to the depot is a transaction that uses it. So the reader asks for the last 50 of those with their events, and keeps the depot's by `entity_id`, as a trade's events cover two structures:
 
 ```ts
-// src/shared/read.ts (readEvents, simplified)
-const modules = [
-  `${inventory}::item`,
-  `${power}::grid_fuel`,
-  `${power}::power_grid`,
-]
-for (const type of modules) {
-  let found = 0
-  let before: string | null = null
-  for (let pages = 0; pages < MAX_PAGES && found < EVENTS_PER_MODULE; pages++) {
-    // events(last: 50, before: $before, filter: { type: $type })
-    const page = await eventPage(source, type, before)
-    for (const node of page.nodes) {
-      // Events of every structure arrive; keep the depot's.
-      if (node.contents.json.entity_id !== source.depot) continue
-      found++
-      // …
-    }
-    if (!page.pageInfo.hasPreviousPage) break
-    before = page.pageInfo.startCursor
+// src/shared/events.ts (simplified)
+// transactions(last: 50, filter: { affectedObject: $id }) {
+//   nodes { effects { timestamp events(last: 50) { … } } }
+// }
+for (const { effects } of page.transactions.nodes) {
+  for (const { contents } of effects.events.nodes) {
+    if (contents.json.entity_id !== id) continue
+    // …
   }
 }
 ```
 
 Events come from GraphQL's indexer, which follows the chain, so a new event can take a moment to appear after its transaction. State read with a simulated transaction is always current.
-
-An event's type starts with the package's **original ID**, the ID it was first published at, which stays the same when the package is upgraded. On localnet the original IDs are in `examples/vendor/localnet/world.json`.
 
 ---
 
@@ -128,10 +119,14 @@ export function alerts(
   if (!reading.gridOn) {
     result.push({
       level: 'critical',
-      message: 'The grid is off: nothing in the depot has power',
+      message: 'The grid is off: nothing on it has power',
     })
   }
-  if (reading.fuelRunsOutAt !== null) {
+  // Once the fuel is gone the chain has no run-out time to give, so the empty
+  // generators are the only sign of it.
+  if (reading.fuelEmpty) {
+    result.push({ level: 'critical', message: 'The fuel has run out' })
+  } else if (reading.fuelRunsOutAt !== null) {
     const hoursLeft = (Number(reading.fuelRunsOutAt) - nowMs) / 3_600_000
     if (hoursLeft <= 0) {
       result.push({ level: 'critical', message: 'The fuel has run out' })
@@ -154,7 +149,7 @@ export function alerts(
 }
 ```
 
-The fuel's run-out time comes straight from the grid snapshot (`runOutMs`), which already accounts for how fast the fuel is burning. The minimums and the warning time are in [`src/shared/depot.ts`](src/shared/depot.ts).
+The fuel's run-out time comes straight from the grid snapshot (`runOutMs`), which already accounts for how fast the fuel is burning. Once the fuel is gone, nothing burns it, so there is no run-out time any more: `fuelEmpty` covers that, from the generators' status. The minimums and the warning time are in [`src/shared/depot.ts`](src/shared/depot.ts).
 
 Run it:
 
@@ -183,7 +178,7 @@ Stock:
 pnpm dev
 ```
 
-Open http://localhost:5174. The page uses the same reader and alert rules as the scripts, and reads again every 5 seconds. It needs no wallet: there is nothing to sign.
+Open http://127.0.0.1:5174. The page uses the same reader and alert rules as the scripts, and reads again every 5 seconds. It needs no wallet: there is nothing to sign.
 
 In another terminal, from the same folder, move some stock and watch the page follow. This sends 15 kg of water out to the game and brings 20 ore in:
 
@@ -205,7 +200,7 @@ The fuel alert clears.
 pnpm alerts
 ```
 
-It prints the alerts, and exits with status 1 if there are any, so a scheduled job, a CI check or a chat bot can act on them without parsing the text.
+It prints the alerts, and exits with status 1 if there are any, so a scheduled job, a CI check or a chat bot can act on them without parsing the text. It exits with status 2 if it could not read the depot, so a failure is never taken for "no alerts".
 
 To run every step with checks, run `pnpm all` on a fresh local network.
 
@@ -213,7 +208,7 @@ To run every step with checks, run `pnpm all` on a fresh local network.
 
 ## Taking it further
 
-- **Watch another structure:** change the IDs in [`src/shared/depot.ts`](src/shared/depot.ts). On a real server, they come from the game.
+- **Watch your own ship or structure on Stillness:** put its in-game ID in `.env.local`, as the [README](README.md#read-your-own-ship-or-structure-on-stillness) shows. [`src/node/source.ts`](src/node/source.ts) has what differs from the local network.
 - **Send the alerts somewhere:** call `pnpm alerts` from a scheduled job, and post to your chat when it exits with status 1.
 - **Act on them:** an owner's script can react, for example by switching modules off to make the fuel last. See the [power automation example](../power-automation/README.md).
 - **Sales history:** a trading post's own payment events, such as the trading post example's `Paid`, are events like these, in your package's module.
@@ -221,7 +216,7 @@ To run every step with checks, run `pnpm all` on a fresh local network.
 ## Troubleshooting
 
 - **`pnpm all` fails at the game setup** on a network where it already ran: start from a fresh network with `pnpm localnet:stop` and `pnpm localnet:start`.
-- **The page says it can't read the depot:** start the network and run `pnpm game:setup`, then restart `pnpm dev`, which reads the IDs when it starts.
+- **The page says it can't read the depot:** on the local network, start the network and run `pnpm game:setup`, then restart `pnpm dev`, which reads the IDs when it starts.
 - **`world.json not found`:** start the network with `pnpm localnet:start`.
 
 ## See also
