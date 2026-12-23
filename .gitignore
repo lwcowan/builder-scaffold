@@ -20,3 +20,12 @@ dapps/dist
 .DS_Store
 
 .pnpm-store/
+
+# Keys and settings that may hold them, under any name. The key check in
+# .githooks/ stops these files even when they are added with "git add -f".
+.env.*
+!.env*.example
+!.env*.sample
+*.keystore
+*.pem
+*.key

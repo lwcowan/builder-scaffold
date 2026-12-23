@@ -17,6 +17,9 @@ On first run the container creates three ed25519 keypairs (`ADMIN`, `PLAYER_A`, 
 
 Every start spins up a fresh local Sui node and funds the accounts from the faucet.
 
+> [!WARNING]
+> Every start writes the `ADMIN`, `PLAYER_A` and `PLAYER_B` private keys, unencrypted, to `docker/.env.sui` in this repository's folder. Git ignores the file, but it goes along if you copy, zip, sync or back up the folder. Delete it before you do; the next start writes it again. Use these accounts for testing only, and don't give those names to a wallet that holds anything of value.
+
 ## What’s in the container
 
 - **Sui CLI** — build and publish Move packages, interact with localnet/testnet

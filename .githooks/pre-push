@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stops a push that would publish a private key, including one in an earlier
+# commit or a commit message. See README.md in this folder.
+set -eu
+while read -r _ local_id _ _; do
+  # All zeros means the push deletes a branch.
+  case "$local_id" in *[!0]*) ;; *) continue ;; esac
+  sh "$(dirname "$0")/check-keys.sh" range "$local_id" --not --remotes="$1"
+done
